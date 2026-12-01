@@ -1,0 +1,8 @@
+Appliance_Name,Power_kW,Duration_Hours,Cycle_Type,Window_Start,Window_End,Shiftable,Baseline_Start
+Air_Conditioner_HVAC,2.0,4,Interruptible,12,23,True,17
+Washing_Machine,0.5,2,Interruptible,20,6,True,20
+EV_Charger,3.5,3,Uninterruptible,22,6,True,22
+Water_Heater,2.0,2,Uninterruptible,5,9,True,7
+Refrigerator,0.2,24,Uninterruptible,0,23,False,0
+Dishwasher,1.2,2,Interruptible,19,23,True,20
+Lighting,0.3,5,Interruptible,18,23,False,18
