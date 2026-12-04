@@ -4,6 +4,9 @@ import pandas as pd
 
 from data_loader import load_data, allowed_hours, baseline_hours
 
+#zwdt di 
+SIMULATION_CACHE = {}
+
 
 def calculate_appliance_load(appliance, working_hours):
     
@@ -108,10 +111,37 @@ def calculate_peak_load(grid_demand):
 #--------------------------------
 
 
-def simulate(schedule):
+#def simulate(schedule):
 
-    appliances, grid = load_data()
+   # appliances, grid = load_data()
+#da el edited ya Mariam
+
+def simulate(
+    schedule,
+    app_csv="appliances_profile.csv",
+    grid_csv="grid_and_solar_profile.csv"
+):
+
+
+    appliances, grid = load_data(
+        app_csv=app_csv,
+        grid_csv=grid_csv
+    )
+
     validate_schedule(appliances, schedule)
+
+    cache_key = (
+        app_csv,
+        grid_csv,
+        tuple(
+            (name, tuple(sorted(hours)))
+            for name, hours in sorted(schedule.items())
+        )
+    )
+    
+    if cache_key in SIMULATION_CACHE:
+        return SIMULATION_CACHE[cache_key].copy()
+    
     appliance_loads = {}
     for _, appliance in appliances.iterrows():
 
@@ -153,12 +183,44 @@ def simulate(schedule):
     load_df["Electricity_Price_Per_kWh"] = prices
     load_df["Hourly_Cost"] = hourly_cost
 #--------------------------------
+#hna kman
+    SIMULATION_CACHE[cache_key] = load_df.copy()
+
 
     return load_df
 
+ # w hna 3l4an ykon asr3
+def fitness(
+    schedule,
+    peak_weight=2.0,
+    app_csv="appliances_profile.csv",
+    grid_csv="grid_and_solar_profile.csv"
+):
+    results = simulate(
+        schedule,
+        app_csv=app_csv,
+        grid_csv=grid_csv
+    )
 
-def get_baseline_schedule():
-    appliances, grid = load_data()
+    total_cost = results["Hourly_Cost"].sum()
+
+    peak_grid_load = results["Grid_Demand_kW"].max()
+
+    return float(total_cost + peak_weight * peak_grid_load)
+
+
+#def get_baseline_schedule():
+ #   appliances, grid = load_data()
+
+ #hna kman
+def get_baseline_schedule(
+    app_csv="appliances_profile.csv",
+    grid_csv="grid_and_solar_profile.csv"
+):
+    appliances, grid = load_data(
+        app_csv=app_csv,
+        grid_csv=grid_csv
+    )
 
     schedule = {}
 
