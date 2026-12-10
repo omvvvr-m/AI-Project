@@ -4,7 +4,7 @@ from data_loader import load_data, allowed_hours, valid_starts, baseline_hours
 from simulator import simulate
 # NEW: Use the fitness function implemented in Simulator.py.
 from simulator import fitness as simulator_fitness
-from MA import local_search
+# from MA import local_search
 
 def load_appliances_data(app_csv="appliances_profile.csv", grid_csv="grid_and_solar_profile.csv"):
     appliances_df, grid_data = load_data(app_csv=app_csv, grid_csv=grid_csv)
@@ -125,10 +125,10 @@ def run_genetic_algorithm(
     generations=100,
     peak_weight=2.0,
     mutation_rate=0.20,
-    use_local_search=True,
-    ls_rate=0.5,
-    ls_iterations=20,
-    max_shift=6,
+    # use_local_search=True,
+    # ls_rate=0.5,
+    # ls_iterations=20,
+    # max_shift=6,
     app_csv="appliances_profile.csv",
     grid_csv="grid_and_solar_profile.csv",
     seed=None
@@ -197,23 +197,23 @@ def run_genetic_algorithm(
 
             # NEW: Apply local search independently to each child.
             # MA must accept fitness_func instead of the old evaluator object.
-            if use_local_search and random.random() < ls_rate:
-                child1 = local_search(
-                    child1,
-                    appliances,
-                    fitness_func,
-                    ls_iterations,
-                    max_shift
-                )
+            # if use_local_search and random.random() < ls_rate:
+            #     child1 = local_search(
+            #         child1,
+            #         appliances,
+            #         fitness_func,
+            #         ls_iterations,
+            #         max_shift
+            #     )
 
-            if use_local_search and random.random() < ls_rate:
-                child2 = local_search(
-                    child2,
-                    appliances,
-                    fitness_func,
-                    ls_iterations,
-                    max_shift
-                )
+            # if use_local_search and random.random() < ls_rate:
+            #     child2 = local_search(
+            #         child2,
+            #         appliances,
+            #         fitness_func,
+            #         ls_iterations,
+            #         max_shift
+            #     )
 
             new_population.append(child1)
             if len(new_population) < population_size:
