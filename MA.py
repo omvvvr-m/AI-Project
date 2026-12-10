@@ -1,25 +1,21 @@
 import random
-from itertools import combinations
+# from itertools import combinations
 
-# OLD:
-# from GA import (
-#     load_appliances_data,
-#     generate_chromosome,
-#     chromosome_to_schedule,
-#     calculate_fitness
-# )
-#
+from GA import (
+    create_initial_population,
+    chromosome_to_schedule,
+    selection,
+    crossover,
+    mutation,
+    calculate_fitness
+)
+
 # Removed to avoid circular imports between GA.py and MA.py.
 
 def _circ(a, b):
     d = abs(a - b) % 24
     return min(d, 24 - d)
 
-# OLD:
-# def generate_neighbor(chromosome, appliances):
-#     neighbor = [hours.copy() for hours in chromosome]
-#     ...
-#
 
 # NEW:
 # Generate all feasible neighbors using small time shifts.
@@ -58,30 +54,6 @@ def neighbours(chrom, appliances, max_shift=6):
                         result.append(nb)
     return result
 
-# OLD:
-# def local_search(chromosome, appliances, peak_weight, max_iterations=20):
-#     current_solution = [hours.copy() for hours in chromosome]
-#     current_fitness = calculate_fitness(
-#         current_solution, appliances, peak_weight
-#     )
-#     for _ in range(max_iterations):
-#         neighbor = generate_neighbor(current_solution, appliances)
-#         if neighbor == current_solution:
-#             break
-#         neighbor_fitness = calculate_fitness(
-#             neighbor, appliances, peak_weight
-#         )
-#         if neighbor_fitness < current_fitness:
-#             current_solution = neighbor
-#             current_fitness = neighbor_fitness
-#     return current_solution
-
-# OLD NEW-VERSION SIGNATURE:
-# def local_search(chrom, appliances, evaluator, max_iterations=20, max_shift=6):
-#     best_fit = evaluator.fitness(best)
-#     ...
-#     f = evaluator.fitness(nb)
-
 # NEW:
 # Receive fitness_func directly from GA.py instead of an Evaluator object.
 def local_search(
@@ -113,3 +85,198 @@ def local_search(
         best = cand
         best_fit = cand_fit
     return best
+
+
+
+def run_memetic_algorithm(
+    appliances,
+    population_size=50,
+    generations=100,
+    peak_weight=2.0,
+    mutation_rate=0.20,
+    ls_rate=0.5,
+    ls_iterations=20,
+    max_shift=6,
+    app_csv="appliances_profile.csv",
+    grid_csv="grid_and_solar_profile.csv",
+    seed=None
+):
+    
+    if not 0 <= mutation_rate <= 1:
+        raise ValueError("mutation_rate must be between 0 and 1")
+
+    if ls_iterations < 0:
+        raise ValueError("ls_iterations must be non-negative")
+
+    if max_shift < 0 or max_shift > 12:
+        raise ValueError("max_shift must be between 0 and 12")
+        
+    if population_size < 2:
+        raise ValueError("population_size must be at least 2")
+
+    if generations < 1:
+        raise ValueError("generations must be at least 1")
+
+    if not 0 <= ls_rate <= 1:
+        raise ValueError("ls_rate must be between 0 and 1")
+
+    if seed is not None:
+        random.seed(seed)
+
+    # Fitness function
+    fitness_func = lambda chrom: calculate_fitness(
+        chrom,
+        appliances,
+        peak_weight,
+        app_csv,
+        grid_csv
+    )
+
+    # Initial population
+    population = create_initial_population(
+        population_size,
+        appliances
+    )
+
+    best_chromosome = None
+    best_fitness = float("inf")
+    history = []
+
+    # Main Memetic Algorithm loop
+    for generation in range(generations):
+
+        # Evaluate population
+        fits = [
+            fitness_func(chrom)
+            for chrom in population
+        ]
+
+        # Update global best
+        for chrom, fit in zip(population, fits):
+            if fit < best_fitness:
+                best_fitness = fit
+                best_chromosome = [
+                    hours.copy() for hours in chrom
+                ]
+
+        history.append(best_fitness)
+
+        # Elitism
+        new_population = [
+            [hours.copy() for hours in best_chromosome]
+        ]
+
+        while len(new_population) < population_size:
+
+            # Selection
+            parent1 = selection(population, fits)
+            parent2 = selection(population, fits)
+
+            # Crossover
+            child1, child2 = crossover(
+                parent1,
+                parent2
+            )
+
+            # Mutation
+            child1 = mutation(
+                child1,
+                appliances,
+                mutation_rate
+            )
+
+            child2 = mutation(
+                child2,
+                appliances,
+                mutation_rate
+            )
+
+            # Local Search on child1
+            if random.random() < ls_rate:
+                child1 = local_search(
+                    child1,
+                    appliances,
+                    fitness_func,
+                    max_iterations=ls_iterations,
+                    max_shift=max_shift
+                )
+
+            # Local Search on child2
+            if random.random() < ls_rate:
+                child2 = local_search(
+                    child2,
+                    appliances,
+                    fitness_func,
+                    max_iterations=ls_iterations,
+                    max_shift=max_shift
+                )
+
+            # Add children
+            new_population.append(child1)
+
+            if len(new_population) < population_size:
+                new_population.append(child2)
+
+        population = new_population
+
+    # Evaluate final population
+    final_fits = [
+        fitness_func(chrom)
+        for chrom in population
+    ]
+
+    for chrom, fit in zip(population, final_fits):
+        if fit < best_fitness:
+            best_fitness = fit
+            best_chromosome = [
+                hours.copy() for hours in chrom
+            ]
+
+    history.append(best_fitness)
+
+    best_schedule = chromosome_to_schedule(
+        best_chromosome,
+        appliances
+    )
+
+    return (
+        best_chromosome,
+        best_schedule,
+        best_fitness,
+        history
+    )
+
+
+
+if __name__ == "__main__":
+    
+    from GA import load_appliances_data
+
+    # Load appliances
+    appliances, _ = load_appliances_data()
+
+    # Run Memetic Algorithm
+    best_chromosome, best_schedule, best_fitness, history = run_memetic_algorithm(
+        appliances,
+        population_size=20,
+        generations=10,
+        peak_weight=2.0,
+        mutation_rate=0.30,
+        ls_rate=0.3,
+        ls_iterations=5,
+        max_shift=3,
+        seed=42
+    )
+
+    print("\n===== MA Results =====")
+
+    print("Best Fitness:", best_fitness)
+
+    print("\nBest Chromosome:")
+    print(best_chromosome)
+
+    print("\nBest Schedule:")
+    print(best_schedule)
+
+    print("\nFitness History:")
+    print(history)
