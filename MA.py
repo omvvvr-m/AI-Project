@@ -257,7 +257,7 @@ if __name__ == "__main__":
     POPULATION_SIZE = 30
     GENERATIONS = 50
     PEAK_WEIGHT = 2.0
-    SEED = 10
+    SEED = 42
 
     print("Loading appliances and grid data...")
 
