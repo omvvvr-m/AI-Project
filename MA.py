@@ -11,6 +11,8 @@ from GA import (
     selection,
     mutation,
     calculate_fitness,
+    load_appliances_data,
+    evaluate_schedule,
 )
 
 
@@ -250,25 +252,68 @@ def run_memetic_algorithm(
     return best_chromosome, best_schedule, best_fitness, history
 
 
+
 if __name__ == "__main__":
-    from GA import load_appliances_data
+    POPULATION_SIZE = 30
+    GENERATIONS = 50
+    PEAK_WEIGHT = 2.0
+    SEED = 10
+
+    print("Loading appliances and grid data...")
 
     appliances, _ = load_appliances_data()
 
+    # Calculate baseline cost and peak load.
+    baseline_schedule = {
+        item["name"]: item["baseline_hours"].copy()
+        for item in appliances
+    }
+    _, base_cost, base_peak = evaluate_schedule(baseline_schedule)
+
+    print(
+        f"Running Memetic Algorithm "
+        f"(Pop: {POPULATION_SIZE}, Gen: {GENERATIONS})...\n"
+    )
+
     start_time = time.time()
-    best_chromosome, best_schedule, best_fitness, history = run_memetic_algorithm(
-        appliances,
-        population_size=50,
-        generations=100,
-        peak_weight=2.0,
+
+    best_chrom, best_schedule, best_fitness, history = run_memetic_algorithm(
+        appliances=appliances,
+        population_size=POPULATION_SIZE,
+        generations=GENERATIONS,
+        peak_weight=PEAK_WEIGHT,
         mutation_rate=0.20,
         ls_rate=0.2,
         ls_iterations=10,
         max_shift=6,
-        seed=42,
+        seed=SEED,
     )
-    print(f"Execution Time: {time.time() - start_time:.2f} seconds")
-    print("\n===== MA Results =====")
-    print("Best Fitness:", best_fitness)
-    print("\nBest Schedule:")
-    print(best_schedule)
+
+    execution_time = time.time() - start_time
+
+    # Evaluate the optimized schedule using the real simulator.
+    sim_results, ma_cost, ma_peak = evaluate_schedule(best_schedule)
+
+    print(f"Execution Time: {execution_time:.2f} seconds")
+    print("\n" + "=" * 50)
+    print("COMPARISON RESULTS (BASELINE vs MA)")
+    print("=" * 50)
+    print(
+        f"Baseline Cost      : {base_cost:.2f} | "
+        f"Peak Load: {base_peak:.2f} kW"
+    )
+    print(
+        f"MA Optimized Cost  : {ma_cost:.2f} | "
+        f"Peak Load: {ma_peak:.2f} kW"
+    )
+    print(
+        f"Cost Saving        : {base_cost - ma_cost:.2f} "
+        f"({((base_cost - ma_cost) / base_cost) * 100:.1f}%)"
+    )
+    print(f"Best MA Fitness    : {best_fitness:.2f}")
+    print("=" * 50)
+
+    print("\nOPTIMIZED APPLIANCE SCHEDULE (Hours):")
+
+    for app_name, hours in best_schedule.items():
+        print(f"  - {app_name:22s}: {hours}")
