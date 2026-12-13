@@ -1,0 +1,1 @@
+st.header("GA vs MA Comparison")
