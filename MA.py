@@ -1,6 +1,5 @@
 import random
-import time
-
+import time #Execution Time
 import numpy as np
 
 from data_loader import load_data
@@ -15,16 +14,8 @@ from GA import (
     evaluate_schedule,
 )
 
-
-# ---------------------------------------------------------------------------
-# Fast evaluator (lives in MA.py so GA.py / simulator.py stay untouched)
-# ---------------------------------------------------------------------------
+# Fast evaluator
 class FastEvaluator:
-    """Same objective as simulator.fitness (cost + peak_weight * peak grid load)
-    but with plain numpy: no DataFrames, no validation, no copies.
-    Chromosomes produced by GA/MA operators are feasible by construction;
-    the final best schedule is re-checked with the real simulator."""
-
     def __init__(self, appliances, peak_weight=2.0,
                  app_csv="appliances_profile.csv",
                  grid_csv="grid_and_solar_profile.csv"):

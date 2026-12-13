@@ -19,7 +19,8 @@ PEAK_WEIGHT = 2.0
 MUTATION_RATE = 0.20
 
 RESULTS_FILE = "comparison_results.csv"
-
+HISTORIES_FILE = "comparison_histories.csv"
+SCHEDULES_FILE = "comparison_schedules.csv"
 
 # --------------------------------------------------
 # Load Data
@@ -36,13 +37,19 @@ baseline_schedule = {
 
 _, baseline_cost, baseline_peak = evaluate_schedule(baseline_schedule)
 
+print("\nBaseline Results")
+print("----------------")
+print(f"Baseline Cost      : {baseline_cost:.4f}")
+print(f"Baseline Peak Load : {baseline_peak:.4f}")
+
 
 # --------------------------------------------------
 # Store Results
 # --------------------------------------------------
 
 results = []
-
+all_histories = []
+all_schedules = []
 
 # --------------------------------------------------
 # Run Experiments
@@ -74,6 +81,7 @@ for seed in SEEDS:
     ga_chromosome = ga_result[0]
     ga_schedule = ga_result[1]
     ga_fitness = ga_result[2]
+    ga_history = ga_result[3]
 
     _, ga_cost, ga_peak = evaluate_schedule(ga_schedule)
 
@@ -121,6 +129,26 @@ for seed in SEEDS:
         "Cost_Saving": baseline_cost - ma_cost
     })
 
+    # ---------------- Store Histories ----------------
+
+    all_histories.append({
+        "Seed": seed,
+        "GA": ga_history,
+        "MA": ma_history
+    })
+
+
+    # ---------------- Store Final Schedules ----------------
+
+    all_schedules.append({
+        "Seed": seed,
+        "GA": ga_schedule,
+        "MA": ma_schedule
+    })
+
+
+    # ---------------- Print Run Results ----------------
+
     print(f"\nGA Fitness: {ga_fitness:.4f} | Time: {ga_time:.2f}s")
     print(f"MA Fitness: {ma_fitness:.4f} | Time: {ma_time:.2f}s")
 
@@ -140,9 +168,103 @@ fieldnames = [
 ]
 
 with open(RESULTS_FILE, "w", newline="") as file:
-    writer = csv.DictWriter(file, fieldnames=fieldnames)
+
+    writer = csv.DictWriter(
+        file,
+        fieldnames=fieldnames
+    )
+
     writer.writeheader()
     writer.writerows(results)
+
+
+# --------------------------------------------------
+# Save Fitness Histories
+# --------------------------------------------------
+
+history_rows = []
+
+for run in all_histories:
+
+    max_length = max(
+        len(run["GA"]),
+        len(run["MA"])
+    )
+
+    for generation in range(max_length):
+
+        ga_fitness = (
+            run["GA"][generation]
+            if generation < len(run["GA"])
+            else ""
+        )
+
+        ma_fitness = (
+            run["MA"][generation]
+            if generation < len(run["MA"])
+            else ""
+        )
+
+        history_rows.append({
+            "Seed": run["Seed"],
+            "Generation": generation,
+            "GA_Fitness": ga_fitness,
+            "MA_Fitness": ma_fitness
+        })
+
+
+with open(HISTORIES_FILE, "w", newline="") as file:
+
+    writer = csv.DictWriter(
+        file,
+        fieldnames=[
+            "Seed",
+            "Generation",
+            "GA_Fitness",
+            "MA_Fitness"
+        ]
+    )
+
+    writer.writeheader()
+    writer.writerows(history_rows)
+
+
+# --------------------------------------------------
+# Save Final Schedules
+# --------------------------------------------------
+
+schedule_rows = []
+
+for run in all_schedules:
+
+    for algorithm in ["GA", "MA"]:
+
+        schedule = run[algorithm]
+
+        for appliance_name, hours in schedule.items():
+
+            schedule_rows.append({
+                "Seed": run["Seed"],
+                "Algorithm": algorithm,
+                "Appliance": appliance_name,
+                "Schedule": str(hours)
+            })
+
+
+with open(SCHEDULES_FILE, "w", newline="") as file:
+
+    writer = csv.DictWriter(
+        file,
+        fieldnames=[
+            "Seed",
+            "Algorithm",
+            "Appliance",
+            "Schedule"
+        ]
+    )
+
+    writer.writeheader()
+    writer.writerows(schedule_rows)
 
 
 # --------------------------------------------------
@@ -170,10 +292,18 @@ for algorithm in ["GA", "MA"]:
         "Cost_Saving"
     ]:
 
-        values = [row[metric] for row in algorithm_results]
+        values = [
+            row[metric]
+            for row in algorithm_results
+        ]
 
         avg = statistics.mean(values)
-        std = statistics.stdev(values) if len(values) > 1 else 0.0
+
+        std = (
+            statistics.stdev(values)
+            if len(values) > 1
+            else 0.0
+        )
 
         print(
             f"{metric:18s}: "
@@ -181,6 +311,14 @@ for algorithm in ["GA", "MA"]:
             f"Std = {std:.4f}"
         )
 
+
+# --------------------------------------------------
+# Final Message
+# --------------------------------------------------
+
 print("\n" + "=" * 75)
-print(f"Detailed results saved to: {RESULTS_FILE}")
+print("FILES SAVED SUCCESSFULLY:")
+print(f"- {RESULTS_FILE}")
+print(f"- {HISTORIES_FILE}")
+print(f"- {SCHEDULES_FILE}")
 print("=" * 75)
