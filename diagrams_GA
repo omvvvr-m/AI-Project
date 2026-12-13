@@ -1,0 +1,549 @@
+from pathlib import Path
+import json
+import random
+import sys
+
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+import numpy as np
+
+# -----------------------------------------------------------------------------
+# Project paths and imports
+# -----------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent
+OUTPUT_DIR = BASE_DIR / "ga_diagrams"
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+# Make imports work even if the script is launched from another directory.
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from GA import (  # noqa: E402
+    load_appliances_data,
+    generate_chromosome,
+    create_initial_population,
+    chromosome_to_schedule,
+    calculate_fitness,
+    selection,
+    crossover,
+    mutation,
+)
+
+APP_CSV = str(BASE_DIR / "appliances_profile.csv")
+GRID_CSV = str(BASE_DIR / "grid_and_solar_profile.csv")
+LOG_PATH = BASE_DIR / "ga_population_log.json"
+
+# Match GA.py's main experiment settings.
+POPULATION_SIZE = 30
+PEAK_WEIGHT = 2.0
+RANDOM_SEED = 42
+TOURNAMENT_SIZE = 3
+MUTATION_RATE = 0.20
+
+# -----------------------------------------------------------------------------
+# Consistent diagram style
+# -----------------------------------------------------------------------------
+BG = "#0e1621"
+CARD = "#162232"
+TEXT = "#f1f5f9"
+MUTED = "#94a3b8"
+CYAN = "#38bdf8"
+PURPLE = "#a78bfa"
+GREEN = "#34d399"
+AMBER = "#fbbf24"
+ROSE = "#fb7185"
+DARK_GREEN = "#132a2e"
+
+plt.rcParams["font.family"] = "DejaVu Sans"
+plt.rcParams["axes.edgecolor"] = "#334155"
+plt.rcParams["axes.labelcolor"] = TEXT
+plt.rcParams["xtick.color"] = TEXT
+plt.rcParams["ytick.color"] = TEXT
+plt.rcParams["text.color"] = TEXT
+plt.rcParams["figure.facecolor"] = BG
+
+
+def short_name(name, max_len=17):
+    """Readable appliance label for diagrams."""
+    name = name.replace("_", " ")
+    if len(name) > max_len:
+        return name[: max_len - 3] + "..."
+    return name
+
+
+def format_hours(hours):
+    """Compact display for an appliance's scheduled hours."""
+    hours = list(hours)
+    if len(hours) == 24:
+        return "All day (0-23)"
+    return ", ".join(str(int(h)) for h in hours)
+
+
+def add_gene_box(ax, x, y, width, height, title, value,
+                 edge=CYAN, face=CARD, title_size=8.5, value_size=8):
+    box = patches.FancyBboxPatch(
+        (x, y), width, height,
+        boxstyle="round,pad=0.035,rounding_size=0.07",
+        facecolor=face, edgecolor=edge, linewidth=1.5,
+    )
+    ax.add_patch(box)
+    ax.text(x + width / 2, y + height * 0.70, title,
+            ha="center", va="center", fontsize=title_size,
+            color=edge, fontweight="bold")
+    ax.text(x + width / 2, y + height * 0.30, value,
+            ha="center", va="center", fontsize=value_size,
+            color=TEXT, wrap=True)
+
+
+def fitness_of(chromosome, appliances):
+    """Use the exact fitness evaluator from the project's GA.py."""
+    return float(calculate_fitness(
+        chromosome,
+        appliances,
+        peak_weight=PEAK_WEIGHT,
+        app_csv=APP_CSV,
+        grid_csv=GRID_CSV,
+    ))
+
+
+def build_population(appliances):
+    """Create a reproducible, valid population using the real GA function."""
+    random.seed(RANDOM_SEED)
+    np.random.seed(RANDOM_SEED)
+    population = create_initial_population(POPULATION_SIZE, appliances)
+    fitnesses = [fitness_of(chromosome, appliances) for chromosome in population]
+    return population, fitnesses
+
+
+# -----------------------------------------------------------------------------
+# 1. Chromosome Representation
+# -----------------------------------------------------------------------------
+def make_chromosome_diagram(appliances, example_chromosome):
+    count = len(appliances)
+    fig_width = max(12, count * 1.9)
+    fig, ax = plt.subplots(figsize=(fig_width, 5.8))
+    ax.set_facecolor(BG)
+    ax.set_xlim(0, count * 1.9 + 0.4)
+    ax.set_ylim(0, 5.8)
+    ax.axis("off")
+
+    ax.text((count * 1.9 + 0.4) / 2, 5.35,
+            "Chromosome Representation - Actual Project Encoding",
+            ha="center", fontsize=14, fontweight="bold", color=TEXT)
+    ax.text((count * 1.9 + 0.4) / 2, 4.92,
+            "One gene represents one appliance; its value is the list of operating hours",
+            ha="center", fontsize=9.5, color=MUTED)
+
+    width, gap, start_x = 1.55, 0.22, 0.28
+    for i, (item, hours) in enumerate(zip(appliances, example_chromosome)):
+        x = start_x + i * (width + gap)
+        add_gene_box(
+            ax, x, 2.35, width, 1.55,
+            f"Gene [{i}]",
+            f"{short_name(item['name'])}\nHours: {format_hours(hours)}",
+            edge=PURPLE if item["shiftable"] else AMBER,
+            title_size=9,
+            value_size=7.5,
+        )
+        status = "Shiftable" if item["shiftable"] else "Fixed"
+        ax.text(x + width / 2, 2.08, status,
+                ha="center", fontsize=8,
+                color=GREEN if item["shiftable"] else AMBER)
+
+    ax.text((count * 1.9 + 0.4) / 2, 1.35,
+            "Chromosome = [Gene 0, Gene 1, ..., Gene N-1]",
+            ha="center", fontsize=11, color=CYAN, fontweight="bold")
+    ax.text((count * 1.9 + 0.4) / 2, 0.88,
+            "Gene order follows the row order in appliances_profile.csv",
+            ha="center", fontsize=9, color=MUTED)
+    ax.text((count * 1.9 + 0.4) / 2, 0.45,
+            "Hours are generated within each appliance's allowed window and cycle constraints.",
+            ha="center", fontsize=8.5, color=MUTED)
+
+    fig.tight_layout()
+    path = OUTPUT_DIR / "01_chromosome_representation.png"
+    fig.savefig(path, dpi=220, facecolor=BG, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[OK] {path.name}")
+
+
+# -----------------------------------------------------------------------------
+# 2. Population Diagram
+# -----------------------------------------------------------------------------
+def make_population_diagram(population, fitnesses, appliances):
+    # Display the best five actual individuals from the generated population.
+    order = np.argsort(fitnesses)[:5]
+    fig, ax = plt.subplots(figsize=(14, 6.2))
+    ax.set_facecolor(BG)
+    ax.set_xlim(0, 14)
+    ax.set_ylim(0, 6.2)
+    ax.axis("off")
+
+    ax.text(7, 5.85, f"GA Population - {len(population)} Actual Candidate Schedules",
+            ha="center", fontsize=14, fontweight="bold", color=TEXT)
+    ax.text(7, 5.48,
+            "Five best individuals selected from the generated population; lower fitness is better",
+            ha="center", fontsize=9.5, color=MUTED)
+
+    for rank, idx in enumerate(order):
+        chromosome = population[int(idx)]
+        schedule_summary = " | ".join(
+            f"{short_name(item['name'], 11)}: {format_hours(chromosome[i])}"
+            for i, item in enumerate(appliances)
+        )
+        y = 4.65 - rank * 0.88
+        color = GREEN if rank == 0 else [CYAN, PURPLE, AMBER, ROSE][rank - 1]
+        box = patches.FancyBboxPatch(
+            (0.35, y), 13.3, 0.67,
+            boxstyle="round,pad=0.035,rounding_size=0.07",
+            facecolor=CARD if rank else DARK_GREEN,
+            edgecolor=color, linewidth=1.5,
+        )
+        ax.add_patch(box)
+        ax.text(0.58, y + 0.43,
+                f"#{rank + 1}  Individual {int(idx) + 1}" + (" (Best in sample)" if rank == 0 else ""),
+                ha="left", va="center", fontsize=8.8,
+                color=color, fontweight="bold")
+        ax.text(0.58, y + 0.17, schedule_summary,
+                ha="left", va="center", fontsize=6.5, color=TEXT)
+        ax.text(13.4, y + 0.43, f"Fitness: {fitnesses[int(idx)]:.3f}",
+                ha="right", va="center", fontsize=8.5,
+                color=GREEN if rank == 0 else TEXT, fontweight="bold")
+
+    ax.text(7, 0.18,
+            f"Population size = {len(population)} | Fitness evaluated by simulator_fitness | Peak weight = {PEAK_WEIGHT}",
+            ha="center", fontsize=8.5, color=MUTED)
+    fig.tight_layout()
+    path = OUTPUT_DIR / "02_population_diagram.png"
+    fig.savefig(path, dpi=220, facecolor=BG, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[OK] {path.name}")
+
+
+# -----------------------------------------------------------------------------
+# 3. Tournament Selection Diagram
+# -----------------------------------------------------------------------------
+def make_selection_diagram(population, fitnesses, appliances):
+    random.seed(RANDOM_SEED + 1)
+    indices = random.sample(range(len(population)), min(TOURNAMENT_SIZE, len(population)))
+    # Reset the seed so selection() samples exactly the same candidate indices.
+    random.seed(RANDOM_SEED + 1)
+    selected_parent = selection(population, fitnesses, tournament_size=TOURNAMENT_SIZE)
+    selected_fitness = fitness_of(selected_parent, appliances)
+    winner_idx = min(indices, key=lambda idx: fitnesses[idx])
+
+    fig, ax = plt.subplots(figsize=(11.5, 5.5))
+    ax.set_facecolor(BG)
+    ax.set_xlim(0, 11.5)
+    ax.set_ylim(0, 5.5)
+    ax.axis("off")
+    ax.text(5.75, 5.12, f"Tournament Selection (tournament_size = {TOURNAMENT_SIZE})",
+            ha="center", fontsize=14, fontweight="bold", color=TEXT)
+    ax.text(5.75, 4.75,
+            "Randomly sample candidates, then select the candidate with minimum fitness",
+            ha="center", fontsize=9.5, color=MUTED)
+
+    y_positions = [3.65, 2.65, 1.65]
+    for pos, idx, y in zip(range(len(indices)), indices, y_positions):
+        is_winner = idx == winner_idx
+        edge = GREEN if is_winner else CYAN
+        face = DARK_GREEN if is_winner else CARD
+        box = patches.FancyBboxPatch(
+            (0.65, y), 4.1, 0.68,
+            boxstyle="round,pad=0.035,rounding_size=0.07",
+            facecolor=face, edgecolor=edge, linewidth=1.7,
+        )
+        ax.add_patch(box)
+        ax.text(0.9, y + 0.43, f"Candidate {pos + 1} (Population #{idx + 1})",
+                ha="left", va="center", fontsize=9, color=edge, fontweight="bold")
+        ax.text(0.9, y + 0.17, f"Fitness = {fitnesses[idx]:.3f}",
+                ha="left", va="center", fontsize=8.5, color=TEXT)
+        if is_winner:
+            ax.text(4.5, y + 0.34, "WINNER", ha="right", va="center",
+                    fontsize=8, color=GREEN, fontweight="bold")
+
+    ax.annotate("", xy=(7.0, 2.98), xytext=(4.95, 2.98),
+                arrowprops=dict(arrowstyle="->", color=GREEN, lw=2.2))
+    ax.text(5.95, 3.25, "minimum fitness", ha="center", fontsize=8.5,
+            color=GREEN, fontweight="bold")
+
+    box = patches.FancyBboxPatch(
+        (7.15, 2.45), 3.75, 1.05,
+        boxstyle="round,pad=0.05,rounding_size=0.09",
+        facecolor=DARK_GREEN, edgecolor=GREEN, linewidth=1.8,
+    )
+    ax.add_patch(box)
+    ax.text(9.025, 3.12, "Selected Parent", ha="center", va="center",
+            fontsize=11, color=GREEN, fontweight="bold")
+    ax.text(9.025, 2.76, f"Fitness = {selected_fitness:.3f}",
+            ha="center", va="center", fontsize=9, color=TEXT)
+    ax.text(5.75, 0.65,
+            "This diagram calls the same selection() function used by GA.py.",
+            ha="center", fontsize=9, color=MUTED)
+
+    fig.tight_layout()
+    path = OUTPUT_DIR / "03_selection_diagram.png"
+    fig.savefig(path, dpi=220, facecolor=BG, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[OK] {path.name}")
+
+
+# -----------------------------------------------------------------------------
+# 4. Single-Point Crossover Diagram
+# -----------------------------------------------------------------------------
+def make_crossover_diagram(population, fitnesses, appliances):
+    # Use two real population members and the real crossover() function.
+    parent_indices = list(np.argsort(fitnesses)[:2])
+    parent1 = population[int(parent_indices[0])]
+    parent2 = population[int(parent_indices[1])]
+    random.seed(RANDOM_SEED + 2)
+    child1, child2 = crossover(parent1, parent2)
+
+    # Determine the actual split point by finding the first gene copied from P2.
+    split = None
+    for i in range(len(parent1)):
+        if child1[i] == parent2[i] and child1[i] != parent1[i]:
+            split = i
+            break
+    if split is None:
+        # The random split may fall where both parents happen to have equal genes.
+        # Reproduce the split selected by crossover's random.randint call.
+        random.seed(RANDOM_SEED + 2)
+        split = random.randint(1, len(parent1) - 1)
+
+    fig, ax = plt.subplots(figsize=(14, 7.3))
+    ax.set_facecolor(BG)
+    ax.set_xlim(0, 14)
+    ax.set_ylim(0, 7.3)
+    ax.axis("off")
+    ax.text(7, 6.95, "Single-Point Crossover - Actual GA Parents and Children",
+            ha="center", fontsize=14, fontweight="bold", color=TEXT)
+    ax.text(7, 6.58,
+            f"Split after gene {split - 1}; child prefix comes from one parent and suffix from the other",
+            ha="center", fontsize=9.5, color=MUTED)
+
+    def draw_chromosome_row(y, label, chromosome, prefix_color, suffix_color):
+        ax.text(0.25, y + 0.22, label, ha="left", va="center",
+                fontsize=8.5, color=TEXT, fontweight="bold")
+        x0, cell_w, gap = 2.05, 1.62, 0.08
+        for gene_idx, hours in enumerate(chromosome):
+            color = prefix_color if gene_idx < split else suffix_color
+            rect = patches.FancyBboxPatch(
+                (x0 + gene_idx * (cell_w + gap), y), cell_w, 0.55,
+                boxstyle="round,pad=0.02,rounding_size=0.05",
+                facecolor=color, edgecolor="none", alpha=0.9,
+            )
+            ax.add_patch(rect)
+            app = appliances[gene_idx]
+            value = format_hours(hours)
+            if len(value) > 18:
+                value = value[:15] + "..."
+            ax.text(x0 + gene_idx * (cell_w + gap) + cell_w / 2, y + 0.34,
+                    f"G{gene_idx}: {short_name(app['name'], 10)}",
+                    ha="center", va="center", fontsize=6.5,
+                    color="#09111b", fontweight="bold")
+            ax.text(x0 + gene_idx * (cell_w + gap) + cell_w / 2, y + 0.13,
+                    value, ha="center", va="center", fontsize=6.3,
+                    color="#09111b")
+        split_x = x0 + split * (cell_w + gap) - gap / 2
+        ax.plot([split_x, split_x], [y - 0.08, y + 0.63],
+                color=AMBER, linewidth=2, linestyle="--")
+
+    draw_chromosome_row(5.45, "Parent 1", parent1, CYAN, PURPLE)
+    draw_chromosome_row(4.48, "Parent 2", parent2, GREEN, AMBER)
+    ax.text(7, 4.08, "Crossover operation", ha="center", fontsize=9,
+            color=AMBER, fontweight="bold")
+    draw_chromosome_row(3.10, "Child 1", child1, CYAN, AMBER)
+    draw_chromosome_row(2.13, "Child 2", child2, GREEN, PURPLE)
+
+    ax.text(7, 1.30,
+            "Child 1 = Parent 1 prefix + Parent 2 suffix",
+            ha="center", fontsize=9, color=CYAN)
+    ax.text(7, 0.90,
+            "Child 2 = Parent 2 prefix + Parent 1 suffix",
+            ha="center", fontsize=9, color=PURPLE)
+    ax.text(7, 0.38,
+            "Parents and children are produced by GA.py's crossover() function.",
+            ha="center", fontsize=8.5, color=MUTED)
+
+    fig.tight_layout()
+    path = OUTPUT_DIR / "04_crossover_diagram.png"
+    fig.savefig(path, dpi=220, facecolor=BG, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[OK] {path.name}")
+
+
+# -----------------------------------------------------------------------------
+# 5. Mutation Diagram
+# -----------------------------------------------------------------------------
+def make_mutation_diagram(appliances, example_chromosome):
+    # Call the actual mutation() implementation. Rate 1.0 is used only for this
+    # explanatory example so every shiftable gene is considered for mutation.
+    # The experiment's actual configured rate remains 0.20 in GA.py.
+    before = [hours.copy() for hours in example_chromosome]
+    after = None
+    random.seed(RANDOM_SEED + 3)
+    for _ in range(100):
+        candidate = mutation(before, appliances, mutation_rate=1.0)
+        if candidate != before:
+            after = candidate
+            break
+    if after is None:
+        after = mutation(before, appliances, mutation_rate=1.0)
+
+    changed_indices = [i for i, (old, new) in enumerate(zip(before, after)) if old != new]
+
+    fig, ax = plt.subplots(figsize=(14, 7.0))
+    ax.set_facecolor(BG)
+    ax.set_xlim(0, 14)
+    ax.set_ylim(0, 7.0)
+    ax.axis("off")
+    ax.text(7, 6.62, "Gene-Level Mutation - Actual Project Mutation Function",
+            ha="center", fontsize=14, fontweight="bold", color=TEXT)
+    ax.text(7, 6.25,
+            "The mutation function regenerates selected shiftable appliance genes within valid constraints",
+            ha="center", fontsize=9, color=MUTED)
+
+    def draw_row(y, label, chromosome, is_after=False):
+        ax.text(0.25, y + 0.28, label, ha="left", va="center",
+                fontsize=9, color=TEXT, fontweight="bold")
+        x0, cell_w, gap = 2.05, 1.62, 0.08
+        for i, (item, hours) in enumerate(zip(appliances, chromosome)):
+            changed = i in changed_indices
+            edge = GREEN if (is_after and changed) else ROSE if (not is_after and changed) else CYAN
+            face = DARK_GREEN if (is_after and changed) else CARD
+            rect = patches.FancyBboxPatch(
+                (x0 + i * (cell_w + gap), y), cell_w, 0.75,
+                boxstyle="round,pad=0.025,rounding_size=0.05",
+                facecolor=face, edgecolor=edge, linewidth=1.8 if changed else 1.0,
+            )
+            ax.add_patch(rect)
+            val = format_hours(hours)
+            if len(val) > 18:
+                val = val[:15] + "..."
+            ax.text(x0 + i * (cell_w + gap) + cell_w / 2, y + 0.51,
+                    f"G{i}: {short_name(item['name'], 11)}",
+                    ha="center", va="center", fontsize=6.8,
+                    color=edge if changed else TEXT, fontweight="bold")
+            ax.text(x0 + i * (cell_w + gap) + cell_w / 2, y + 0.20,
+                    val, ha="center", va="center", fontsize=7, color=TEXT)
+
+    draw_row(4.55, "Before", before, False)
+    ax.annotate("", xy=(7, 3.75), xytext=(7, 4.42),
+                arrowprops=dict(arrowstyle="->", color=ROSE, lw=2.2))
+    ax.text(7, 3.48, "mutation()", ha="center", fontsize=10,
+            color=ROSE, fontweight="bold")
+    draw_row(2.45, "After", after, True)
+
+    changed_names = ", ".join(short_name(appliances[i]["name"]) for i in changed_indices)
+    if not changed_names:
+        changed_names = "No gene changed in this sampled mutation"
+    ax.text(7, 1.55, f"Changed genes: {changed_names}",
+            ha="center", fontsize=9, color=GREEN)
+    ax.text(7, 1.08,
+            "Only Shiftable=True appliances can change; fixed appliances remain unchanged.",
+            ha="center", fontsize=8.5, color=MUTED)
+    ax.text(7, 0.62,
+            f"Illustration uses mutation_rate=1.0 to make changes visible; actual GA experiment uses {MUTATION_RATE:.2f}.",
+            ha="center", fontsize=8.2, color=AMBER)
+
+    fig.tight_layout()
+    path = OUTPUT_DIR / "05_mutation_diagram.png"
+    fig.savefig(path, dpi=220, facecolor=BG, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[OK] {path.name}")
+
+
+# -----------------------------------------------------------------------------
+# 6. GA Population Evolution
+# -----------------------------------------------------------------------------
+def make_population_evolution_diagram(log_path=LOG_PATH):
+    if not log_path.exists():
+        raise FileNotFoundError(
+            f"Cannot find {log_path.name}. Run GA.py first to create the real generation log."
+        )
+
+    with log_path.open("r", encoding="utf-8") as f:
+        stats = json.load(f)
+
+    required = {"best", "mean", "worst"}
+    if not isinstance(stats, list) or not stats:
+        raise ValueError("ga_population_log.json must contain a non-empty list of generation statistics.")
+    for generation, row in enumerate(stats, start=1):
+        if not required.issubset(row):
+            raise ValueError(
+                f"Generation {generation} is missing one of these fields: {sorted(required)}"
+            )
+
+    generations = np.arange(1, len(stats) + 1)
+    best = np.array([row["best"] for row in stats], dtype=float)
+    mean = np.array([row["mean"] for row in stats], dtype=float)
+    worst = np.array([row["worst"] for row in stats], dtype=float)
+
+    fig, ax = plt.subplots(figsize=(11.5, 6.0))
+    ax.set_facecolor(CARD)
+    ax.fill_between(generations, best, worst, color=PURPLE, alpha=0.16,
+                    label="Fitness range (best to worst)")
+    ax.plot(generations, worst, color=ROSE, linewidth=1.5,
+            linestyle="--", label="Worst fitness in generation")
+    ax.plot(generations, mean, color=AMBER, linewidth=2,
+            label="Mean fitness in generation")
+    ax.plot(generations, best, color=GREEN, linewidth=2.5,
+            label="Best fitness in generation")
+    ax.scatter([generations[0], generations[-1]], [best[0], best[-1]],
+               color=GREEN, s=45, zorder=5)
+    ax.annotate(f"Final generation best = {best[-1]:.3f}",
+                xy=(generations[-1], best[-1]),
+                xytext=(max(1, generations[-1] - max(5, len(generations) // 4)), best[-1] + 0.8),
+                color=GREEN, fontsize=8.5, fontweight="bold",
+                arrowprops=dict(arrowstyle="->", color=GREEN, lw=1.4))
+
+    ax.set_title(f"GA Population Evolution - Real Log ({len(generations)} Generations)",
+                 fontsize=13, fontweight="bold", color=TEXT, pad=12)
+    ax.set_xlabel("Generation", fontsize=10)
+    ax.set_ylabel("Fitness (lower is better)", fontsize=10)
+    ax.grid(True, linestyle=":", alpha=0.25, color=MUTED)
+    ax.tick_params(colors=TEXT)
+    legend = ax.legend(facecolor=BG, edgecolor="#334155", fontsize=8.5)
+    for label in legend.get_texts():
+        label.set_color(TEXT)
+
+    fig.tight_layout()
+    path = OUTPUT_DIR / "06_ga_population_evolution.png"
+    fig.savefig(path, dpi=220, facecolor=BG, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[OK] {path.name}")
+    print(f"     Generations: {len(generations)} | Final logged best: {best[-1]:.3f}")
+
+
+# -----------------------------------------------------------------------------
+# Main
+# -----------------------------------------------------------------------------
+def main():
+    random.seed(RANDOM_SEED)
+    np.random.seed(RANDOM_SEED)
+
+    print("Loading and validating the project's appliance and grid data...")
+    appliances, _ = load_appliances_data(app_csv=APP_CSV, grid_csv=GRID_CSV)
+
+    print("Generating a real, valid chromosome for the representation diagram...")
+    example_chromosome = generate_chromosome(appliances)
+
+    print(f"Creating an actual population of {POPULATION_SIZE} chromosomes...")
+    population, fitnesses = build_population(appliances)
+    print(f"Population fitness range: {min(fitnesses):.3f} to {max(fitnesses):.3f}")
+
+    make_chromosome_diagram(appliances, example_chromosome)
+    make_population_diagram(population, fitnesses, appliances)
+    make_selection_diagram(population, fitnesses, appliances)
+    make_crossover_diagram(population, fitnesses, appliances)
+    make_mutation_diagram(appliances, example_chromosome)
+    make_population_evolution_diagram()
+
+    print("\nAll six GA diagrams were generated in:")
+    print(OUTPUT_DIR)
+    print("\nNote: diagrams 1-5 use actual project functions/data. Diagram 6 uses the saved GA generation log.")
+
+
+if __name__ == "__main__":
+    main()
