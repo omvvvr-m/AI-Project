@@ -1,0 +1,3 @@
+algorithm,run_count,mean_fitness,best_fitness,worst_fitness,fitness_std_dev,mean_electricity_cost,best_electricity_cost,mean_peak_grid_demand_kw,mean_execution_time_seconds,execution_time_std_dev_seconds,baseline_electricity_cost,baseline_peak_grid_demand_kw,cost_reduction_pct,peak_demand_reduction_pct
+GA,30,10.398000000000001,10.214,10.614,0.13619458696013376,2.998,2.814,3.7,6.54560155000169,4.536749149502197,6.779,4.2,55.77518808083788,11.904761904761903
+MA,30,10.214,10.214,10.214,0.0,2.8140000000000005,2.814,3.7,0.47966147333402964,0.5006940373918084,6.779,4.2,58.489452721640355,11.904761904761903
