@@ -1,3 +1,5 @@
+import json
+import numpy as np 
 import random
 from data_loader import load_data, allowed_hours, valid_starts, baseline_hours
 # NEW: Keep simulate for detailed schedule evaluation.
@@ -155,7 +157,8 @@ def run_genetic_algorithm(
     best_chromosome = None
     best_fitness = float("inf")
     history = []
-
+    # 
+    gen_stats = []
     for _ in range(generations):
 
         # OLD:
@@ -167,7 +170,12 @@ def run_genetic_algorithm(
 
         # NEW: Calculate fitness once for every chromosome in the generation.
         fits = [fitness_func(chromosome) for chromosome in population]
-
+        # 
+        gen_stats.append({
+            "best": float(min(fits)),
+            "mean": float(np.mean(fits)),
+            "worst": float(max(fits))
+        })
         for chromosome, fit in zip(population, fits):
             if fit < best_fitness:
                 best_fitness = fit
@@ -236,7 +244,9 @@ def run_genetic_algorithm(
 
     history.append(best_fitness)
     best_schedule = chromosome_to_schedule(best_chromosome, appliances)
-    return best_chromosome, best_schedule, best_fitness, history
+    with open("ga_population_log.json", "w", encoding="utf-8") as f:
+        json.dump(gen_stats, f, indent=2)
+    return best_chromosome, best_schedule, best_fitness, history 
 
 # Keep detailed evaluation for cost and peak-load comparison.
 def evaluate_schedule(
@@ -252,7 +262,7 @@ def evaluate_schedule(
 
     total_cost = float(results["Hourly_Cost"].sum())
     peak_load = float(results["Grid_Demand_kW"].max())
-    return results, total_cost, peak_load
+    return results, total_cost, peak_load 
 
 if __name__ == "__main__":
     POPULATION_SIZE = 30
@@ -275,6 +285,8 @@ if __name__ == "__main__":
         generations=GENERATIONS,
         peak_weight=PEAK_WEIGHT
     )
+
+    
 
     sim_results, ga_cost, ga_peak = evaluate_schedule(best_schedule)
 
