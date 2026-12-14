@@ -2,6 +2,7 @@
 import random
 import sys
 import time
+import argparse
 from pathlib import Path
 from typing import Callable
 
@@ -225,6 +226,40 @@ def _run_algorithm_experiments() -> tuple[list[dict], list[dict], float, float]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Run grid scheduling experiments")
+    parser.add_argument(
+        "--sensitivity",
+        action="store_true",
+        help="Run the common-parameter OFAT sensitivity experiments",
+    )
+    parser.add_argument(
+        "--gantt",
+        action="store_true",
+        help="Generate GA and MA appliance scheduling Gantt charts",
+    )
+    args = parser.parse_args()
+
+    if args.gantt:
+        from visualize_schedules import visualize_schedules
+
+        figure_paths = visualize_schedules()
+        for figure_path in figure_paths:
+            print(f"Saved Gantt chart: {figure_path}")
+        return
+
+    if args.sensitivity:
+        from parameter_sensitivity import run_sensitivity_experiments
+        from visualize_parameter_sensitivity import visualize_sensitivity
+
+        run_path, convergence_path, summary_path = run_sensitivity_experiments()
+        figure_paths = visualize_sensitivity()
+        print(f"Saved sensitivity run results: {run_path}")
+        print(f"Saved sensitivity convergence results: {convergence_path}")
+        print(f"Saved sensitivity summary: {summary_path}")
+        for figure_path in figure_paths:
+            print(f"Saved sensitivity figure: {figure_path}")
+        return
+
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     RAW_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
