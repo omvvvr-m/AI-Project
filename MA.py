@@ -1,8 +1,6 @@
 import random
-import time #Execution Time
-import numpy as np
+import time  # Execution Time
 
-from data_loader import load_data
 from GA import (
     create_initial_population,
     generate_chromosome,
@@ -14,38 +12,39 @@ from GA import (
     evaluate_schedule,
 )
 
-# Fast evaluator
-class FastEvaluator:
+
+# ---------------------------------------------------------------------------
+# Evaluator: uses simulate() through GA.calculate_fitness (no numpy shortcut)
+# ---------------------------------------------------------------------------
+class SimEvaluator:
+    """Fitness evaluator that calls the real simulator for every new schedule.
+
+    A small memo table avoids re-simulating a chromosome that was already
+    evaluated (local search often proposes the same schedule more than once).
+    `evals` counts only real simulator calls.
+    """
+
     def __init__(self, appliances, peak_weight=2.0,
                  app_csv="appliances_profile.csv",
                  grid_csv="grid_and_solar_profile.csv"):
-        _, grid = load_data(app_csv=app_csv, grid_csv=grid_csv)
-        self.power = [a["power"] for a in appliances]
-        self.solar = grid["Solar_Generation_kW"].to_numpy(dtype=float)
-        self.price = grid["Electricity_Price_Per_kWh"].to_numpy(dtype=float)
-        self.w = peak_weight
+        self.appliances = appliances
+        self.peak_weight = peak_weight
+        self.app_csv = app_csv
+        self.grid_csv = grid_csv
         self.evals = 0
-
-    def vec(self, i, hours):
-        """Hourly load vector of appliance i running during `hours`."""
-        v = np.zeros(24)
-        v[hours] = self.power[i]
-        return v
-
-    def load(self, chrom):
-        load = np.zeros(24)
-        for i, hours in enumerate(chrom):
-            load[hours] += self.power[i]
-        return load
-
-    def from_load(self, load):
-        """Fitness from a total-load vector (counts as one evaluation)."""
-        self.evals += 1
-        g = np.maximum(load - self.solar, 0.0)
-        return float(g @ self.price + self.w * g.max())
+        self._memo = {}
 
     def __call__(self, chrom):
-        return self.from_load(self.load(chrom))
+        key = tuple(tuple(sorted(h)) for h in chrom)
+        if key in self._memo:
+            return self._memo[key]
+        self.evals += 1
+        fit = calculate_fitness(
+            chrom, self.appliances, self.peak_weight,
+            self.app_csv, self.grid_csv
+        )
+        self._memo[key] = fit
+        return fit
 
 
 # ---------------------------------------------------------------------------
@@ -90,26 +89,28 @@ def neighbour_moves(chrom, appliances, max_shift=6):
 
 
 def local_search(chrom, appliances, evaluator, max_iterations=10,
-                 max_shift=6, start_fit=None):
+                 max_shift=6, start_fit=None, max_neighbors=40):
     """First-improvement hill climbing with
        - shuffled neighbour order (no fixed bias),
-       - incremental O(24) evaluation (load - old_vec + new_vec).
+       - at most `max_neighbors` neighbours tried per iteration, because each
+         evaluation is now a full simulate() call.
     Returns (best_chromosome, best_fitness)."""
     best = [h.copy() for h in chrom]
-    load = evaluator.load(best)
-    best_fit = start_fit if start_fit is not None else evaluator.from_load(load)
+    best_fit = start_fit if start_fit is not None else evaluator(best)
 
     for _ in range(max_iterations):
         moves = list(neighbour_moves(best, appliances, max_shift))
         random.shuffle(moves)
+        if max_neighbors:
+            moves = moves[:max_neighbors]
 
         improved = False
         for i, new_hours in moves:
-            new_load = load - evaluator.vec(i, best[i]) + evaluator.vec(i, new_hours)
-            f = evaluator.from_load(new_load)
+            candidate = best.copy()          # shallow copy; genes are replaced, not mutated
+            candidate[i] = new_hours
+            f = evaluator(candidate)
             if f < best_fit - 1e-12:
-                best[i] = new_hours
-                load = new_load
+                best = candidate
                 best_fit = f
                 improved = True
                 break
@@ -136,6 +137,7 @@ def run_memetic_algorithm(
     seed=None,
     patience=20,            # early stop after this many generations w/o improvement
     return_evals=False,     # True -> also return [(evals, best_fitness), ...]
+    max_neighbors=40,       # neighbours tried per local-search iteration
 ):
     if not 0 <= mutation_rate <= 1:
         raise ValueError("mutation_rate must be between 0 and 1")
@@ -153,7 +155,7 @@ def run_memetic_algorithm(
     if seed is not None:
         random.seed(seed)
 
-    evaluator = FastEvaluator(appliances, peak_weight, app_csv, grid_csv)
+    evaluator = SimEvaluator(appliances, peak_weight, app_csv, grid_csv)
 
     population = create_initial_population(population_size, appliances)
     fits = [evaluator(c) for c in population]
@@ -179,14 +181,10 @@ def run_memetic_algorithm(
             break
 
         # ---- adaptive control
-        # LS: mild boost only while progress has just slowed down. Once the
-        # search has converged (long stagnation) LS cannot help, so go back
-        # to the base rate instead of raising it.
         if 3 <= stagnation < 10:
             cur_ls_rate = min(1.0, ls_rate * 1.5)
         else:
             cur_ls_rate = ls_rate
-        # Stagnation is answered with diversity: higher mutation + immigrants.
         cur_mut = min(1.0, mutation_rate * 2) if stagnation >= 5 else mutation_rate
         n_immigrants = max(1, population_size // 10) if stagnation >= 10 else 0
 
@@ -212,7 +210,7 @@ def run_memetic_algorithm(
             children[idx], child_fits[idx] = local_search(
                 children[idx], appliances, evaluator,
                 max_iterations=ls_iterations, max_shift=max_shift,
-                start_fit=child_fits[idx],
+                start_fit=child_fits[idx], max_neighbors=max_neighbors,
             )
 
         # ---- next generation (elitism + carried fitness values)
@@ -232,7 +230,7 @@ def run_memetic_algorithm(
     while len(history) < generations + 1:
         history.append(best_fitness)
 
-    # Validate once with the real simulator (also returns the official value).
+    # Final official value (same simulator path as the whole run).
     best_fitness = calculate_fitness(
         best_chromosome, appliances, peak_weight, app_csv, grid_csv
     )
@@ -241,7 +239,6 @@ def run_memetic_algorithm(
     if return_evals:
         return best_chromosome, best_schedule, best_fitness, history, eval_log
     return best_chromosome, best_schedule, best_fitness, history
-
 
 
 if __name__ == "__main__":
@@ -254,7 +251,6 @@ if __name__ == "__main__":
 
     appliances, _ = load_appliances_data()
 
-    # Calculate baseline cost and peak load.
     baseline_schedule = {
         item["name"]: item["baseline_hours"].copy()
         for item in appliances
@@ -282,7 +278,6 @@ if __name__ == "__main__":
 
     execution_time = time.time() - start_time
 
-    # Evaluate the optimized schedule using the real simulator.
     sim_results, ma_cost, ma_peak = evaluate_schedule(best_schedule)
 
     print(f"Execution Time: {execution_time:.2f} seconds")
