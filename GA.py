@@ -8,6 +8,39 @@ from simulator import simulate
 from simulator import fitness as simulator_fitness
 # from MA import local_search
 
+# NEW: Fast evaluator (shared with MA.py)
+class FastEvaluator:
+    def __init__(self, appliances, peak_weight=2.0,
+                 app_csv="appliances_profile.csv",
+                 grid_csv="grid_and_solar_profile.csv"):
+        _, grid = load_data(app_csv=app_csv, grid_csv=grid_csv)
+        self.power = [a["power"] for a in appliances]
+        self.solar = grid["Solar_Generation_kW"].to_numpy(dtype=float)
+        self.price = grid["Electricity_Price_Per_kWh"].to_numpy(dtype=float)
+        self.w = peak_weight
+        self.evals = 0
+
+    def vec(self, i, hours):
+        """Hourly load vector of appliance i running during `hours`."""
+        v = np.zeros(24)
+        v[hours] = self.power[i]
+        return v
+
+    def load(self, chrom):
+        load = np.zeros(24)
+        for i, hours in enumerate(chrom):
+            load[hours] += self.power[i]
+        return load
+
+    def from_load(self, load):
+        """Fitness from a total-load vector (counts as one evaluation)."""
+        self.evals += 1
+        g = np.maximum(load - self.solar, 0.0)
+        return float(g @ self.price + self.w * g.max())
+
+    def __call__(self, chrom):
+        return self.from_load(self.load(chrom))
+
 def load_appliances_data(app_csv="appliances_profile.csv", grid_csv="grid_and_solar_profile.csv"):
     appliances_df, grid_data = load_data(app_csv=app_csv, grid_csv=grid_csv)
     appliances = []
@@ -139,14 +172,8 @@ def run_genetic_algorithm(
     if seed is not None:
         random.seed(seed)
 
-    # NEW: Create one fitness function using the selected scenario files.
-    fitness_func = lambda chrom: calculate_fitness(
-        chrom,
-        appliances,
-        peak_weight,
-        app_csv,
-        grid_csv
-    )
+    # NEW: Use the same fast evaluator as the MA.
+    fitness_func = FastEvaluator(appliances, peak_weight, app_csv, grid_csv)
 
     # OLD:
     # from MA import local_search
@@ -244,6 +271,12 @@ def run_genetic_algorithm(
 
     history.append(best_fitness)
     best_schedule = chromosome_to_schedule(best_chromosome, appliances)
+
+    # NEW: validate once with the real simulator (official value, same as MA).
+    best_fitness = calculate_fitness(
+        best_chromosome, appliances, peak_weight, app_csv, grid_csv
+    )
+
     with open("ga_population_log.json", "w", encoding="utf-8") as f:
         json.dump(gen_stats, f, indent=2)
     return best_chromosome, best_schedule, best_fitness, history 
@@ -285,8 +318,6 @@ if __name__ == "__main__":
         generations=GENERATIONS,
         peak_weight=PEAK_WEIGHT
     )
-
-    
 
     sim_results, ga_cost, ga_peak = evaluate_schedule(best_schedule)
 

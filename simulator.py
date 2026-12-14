@@ -7,17 +7,6 @@ from data_loader import load_data, allowed_hours, baseline_hours
 #zwdt di 
 SIMULATION_CACHE = {}
 
-# NEW: cache for the loaded CSV data, so the files are read once per scenario
-# instead of on every simulate() call.
-DATA_CACHE = {}
-
-# NEW: load the CSV data once and reuse it.
-def _get_data(app_csv, grid_csv):
-    key = (app_csv, grid_csv)
-    if key not in DATA_CACHE:
-        DATA_CACHE[key] = load_data(app_csv=app_csv, grid_csv=grid_csv)
-    return DATA_CACHE[key]
-
 
 def calculate_appliance_load(appliance, working_hours):
     
@@ -152,12 +141,6 @@ def simulate(
     
     if cache_key in SIMULATION_CACHE:
         return SIMULATION_CACHE[cache_key].copy()
-
-    # NEW: read the CSV files once per scenario (cached).
-    appliances, grid = _get_data(app_csv, grid_csv)
-
-    # NEW: validate only schedules that were not seen before.
-    validate_schedule(appliances, schedule)
     
     appliance_loads = {}
     for _, appliance in appliances.iterrows():
